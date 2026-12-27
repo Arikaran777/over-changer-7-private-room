@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Over Changer 7 — Private Room</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:#16060a;color:#fff}
+.wrap{max-width:560px;margin:auto;padding:16px}h1{color:#ffc832;text-align:center;margin:8px 0}
+.card{background:#2a0a12;border:1px solid #6b1226;border-radius:14px;padding:16px;margin:12px 0}
+button{background:#ffc832;color:#20060b;border:0;border-radius:10px;padding:14px;font-size:17px;font-weight:800;width:100%;margin:6px 0;cursor:pointer}
+button.alt{background:#7a1026;color:#fff}button:disabled{opacity:.45}
+input,select{width:100%;padding:13px;border-radius:10px;border:1px solid #6b1226;font-size:17px;margin:6px 0;text-transform:uppercase}
+#name{text-transform:none}.code{font-size:42px;letter-spacing:8px;text-align:center;color:#ffc832;font-weight:900}
+.row{display:flex;gap:8px}.row>*{flex:1}.muted{color:#d8b7be;font-size:14px}.err{color:#ff7b7b;min-height:20px}
+.score{font-size:34px;font-weight:900;text-align:center}.log{font-size:14px;max-height:180px;overflow:auto}
+.hide{display:none}li{margin:4px 0}
+</style></head><body><div class="wrap">
+<h1>OVER CHANGER 7</h1><div style="text-align:center" class="muted">PRIVATE ROOM</div>
+<div class="err" id="err"></div>
+
+<section class="card" id="home">
+ <input id="name" placeholder="Un name" maxlength="16">
+ <button id="create">CREATE ROOM</button>
+ <input id="joinCode" placeholder="6-CHAR CODE" maxlength="6">
+ <button class="alt" id="join">JOIN ROOM</button>
+</section>
+
+<section class="card hide" id="lobby">
+ <div class="muted" style="text-align:center">ROOM CODE — friend-ku indha code anuppu</div>
+ <div class="code" id="code"></div>
+ <ul id="players"></ul>
+ <label>Team (IPL + International)</label><select id="team"></select>
+ <div id="xi" class="muted"></div>
+ <div id="hostBox">
+  <div class="row"><select id="overs"><option>2</option><option selected>5</option><option>10</option></select>
+  <select id="diff"><option>easy</option><option selected>normal</option><option>hard</option></select></div>
+ </div>
+ <button class="alt" id="ready">READY</button>
+ <button id="start">START MATCH (HOST)</button>
+</section>
+
+<section class="card hide" id="toss">
+ <h3>TOSS</h3>
+ <div class="row"><button class="alt" data-call="heads">HEADS</button><button class="alt" data-call="tails">TAILS</button></div>
+ <div class="row"><button class="alt" data-choice="bat">BAT</button><button class="alt" data-choice="bowl">BOWL</button></div>
+ <button id="tossGo">TOSS SUBMIT</button><div class="muted" id="tossInfo"></div>
+</section>
+
+<section class="card hide" id="match">
+ <div class="score" id="score">0/0</div><div class="muted" style="text-align:center" id="matchInfo"></div>
+ <div id="batBox"><h3>SHOT</h3><div class="row">
+  <button class="alt" data-shot="defensive">DEFEND</button><button class="alt" data-shot="normal">NORMAL</button><button class="alt" data-shot="lofted">LOFTED</button></div></div>
+ <div id="bowlBox"><h3>DELIVERY</h3><div class="row">
+  <button class="alt" data-del="pace">PACE</button><button class="alt" data-del="spin">SPIN</button>
+  <button class="alt" data-del="yorker">YORKER</button><button class="alt" data-del="bouncer">BOUNCER</button></div></div>
+ <div class="log" id="log"></div>
+ <button class="hide" id="rematch">REMATCH</button>
+</section>
+</div>
+<script src="/socket.io/socket.io.js"></script>
+<script>
+const $=id=>document.getElementById(id), socket=io();
+let me=null,myCode=null,teams=[],ballId=null,call='heads',choice='bat',ready=false;
+const show=id=>{['home','lobby','toss','match'].forEach(x=>$(x).classList.toggle('hide',x!==id))};
+const err=m=>{$('err').textContent=m||''};
+socket.on('error_message',e=>err(e.message));
+function entered(d){me=d.playerId;myCode=d.code;teams=d.teams;
+ localStorage.setItem('oc7room',JSON.stringify({code:d.code,playerId:d.playerId,token:d.reconnectToken}));
+ $('code').textContent=d.code;
+ const g={IPL:'IPL Teams',INTL:'International Teams'};
+ $('team').innerHTML=Object.keys(g).map(c=>`<optgroup label="${g[c]}">`+
+  teams.filter(t=>t.category===c).map(t=>`<option value="${t.abv}">${t.abv} — ${t.team}</option>`).join('')+'</optgroup>').join('');
+ pickTeam();lobby(d.lobby);show('lobby');err('');}
+function pickTeam(){const t=teams.find(x=>x.abv===$('team').value);
+ $('xi').textContent=t?('XI: '+t.xi.join(', ')):'';
+ if(myCode)socket.emit('select_team',{team:$('team').value});}
+function lobby(l){if(!l)return;$('players').innerHTML=l.players.map(p=>
+ `<li>${p.host?'👑 ':''}${p.name} — ${p.team||'team select pannala'} — ${p.ready?'READY ✅':'waiting'} ${p.connected?'':' (offline)'}</li>`).join('');
+ const host=l.players.find(p=>p.id===me&&p.host);
+ $('hostBox').style.display=host?'block':'none';$('start').disabled=!host;
+ $('overs').value=String(l.settings.overs);$('diff').value=l.settings.difficulty;}
+$('create').onclick=()=>socket.emit('create_room',{name:$('name').value||'Player'});
+$('join').onclick=()=>socket.emit('join_room',{code:$('joinCode').value,name:$('name').value||'Player'});
+socket.on('room_created',entered);socket.on('room_joined',entered);
+socket.on('lobby_updated',l=>{lobby(l);if(l.status==='WAITING')show('lobby')});
+$('team').onchange=pickTeam;
+$('ready').onclick=()=>{ready=!ready;$('ready').textContent=ready?'READY ✅ (tap to cancel)':'READY';
+ socket.emit('player_ready',{ready})};
+const settings=()=>socket.emit('update_settings',{overs:+$('overs').value,difficulty:$('diff').value});
+$('overs').onchange=settings;$('diff').onchange=settings;
+$('start').onclick=()=>socket.emit('start_match');
+socket.on('toss_started',()=>show('toss'));
+document.querySelectorAll('[data-call]').forEach(b=>b.onclick=()=>call=b.dataset.call);
+document.querySelectorAll('[data-choice]').forEach(b=>b.onclick=()=>choice=b.dataset.choice);
+$('tossGo').onclick=()=>{socket.emit('toss_choice',{call,choice});$('tossInfo').textContent='Submitted. Friend toss submit panna wait pannu...'};
+socket.on('toss_result',d=>{$('tossInfo').textContent='Flip: '+d.flip});
+function state(s){if(!s)return;$('score').textContent=s.score+'/'+s.wickets+'  ('+s.overs+' ov)';
+ $('matchInfo').textContent=(s.target?'Target '+s.target+' · ':'')+'Striker: '+s.striker+' · Bowler: '+s.bowler+
+  (s.battingId===me?' · NEE BATTING':' · NEE BOWLING');
+ $('batBox').style.display=s.battingId===me?'block':'none';
+ $('bowlBox').style.display=s.bowlingId===me?'block':'none';}
+socket.on('match_started',d=>{show('match');state(d.state)});
+socket.on('ball_started',d=>{ballId=d.ballId;state(d.state)});
+document.querySelectorAll('[data-shot]').forEach(b=>b.onclick=()=>
+ socket.emit('submit_shot',{ballId,shot:b.dataset.shot,timing:'good'}));
+document.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>
+ socket.emit('submit_delivery',{ballId,delivery:b.dataset.del}));
+socket.on('ball_result',d=>{state(d.state);
+ $('log').innerHTML=`<div>Ball: ${d.type} +${d.runs} → ${d.score}/${d.wickets}</div>`+$('log').innerHTML});
+socket.on('innings_ended',d=>{$('log').innerHTML='<div><b>Innings mudinjachu. Target '+d.target+'</b></div>'+$('log').innerHTML});
+socket.on('match_finished',d=>{state(d.state);$('rematch').classList.remove('hide');
+ $('matchInfo').textContent=d.tie?'MATCH TIE!':(d.winnerId===me?'🏆 NEE WIN!':'Opponent win')+(d.forfeit?' (forfeit)':'')});
+$('rematch').onclick=()=>socket.emit('request_rematch');
+socket.on('opponent_disconnected',()=>err('Friend disconnect aayitaan, reconnect-ku wait pandrom...'));
+socket.on('opponent_reconnected',()=>err(''));
+const saved=JSON.parse(localStorage.getItem('oc7room')||'null');
+if(saved)socket.on('connect',()=>socket.emit('reconnect_room',
+ {code:saved.code,playerId:saved.playerId,reconnectToken:saved.token}));
+socket.on('reconnected',d=>{me=saved.playerId;myCode=saved.code;$('code').textContent=myCode;
+ lobby(d.lobby);if(d.state){show('match');state(d.state)}else show('lobby')});
+</script></body></html>
